@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>House_Place_ID_Mismatch__c</fullName>
+    <description>Checked when this active PW Building points to a House whose Google Place ID is different from the building's. The PropertyWare sync matches Houses by Google Place ID, so until 12/2026 these buildings caused duplicate Houses. Fix by copying the building's Google Place ID onto the House. Added by Demand Chain 12/9/2026.</description>
+    <externalId>false</externalId>
+    <formula>AND(
+    PW_Active__c,
+    NOT(ISBLANK(House__c)),
+    NOT(ISBLANK(Google_Place_ID__c)),
+    House__r.Google_Place_ID__c &lt;&gt; Google_Place_ID__c
+)</formula>
+    <formulaTreatBlanksAs>BlankAsZero</formulaTreatBlanksAs>
+    <inlineHelpText>Checked when this active building&apos;s Google Place ID differs from its House&apos;s. To clear it, copy this building&apos;s Google Place ID onto the House.</inlineHelpText>
+    <label>House Place ID Mismatch</label>
+    <trackTrending>false</trackTrending>
+    <type>Checkbox</type>
+</CustomField>

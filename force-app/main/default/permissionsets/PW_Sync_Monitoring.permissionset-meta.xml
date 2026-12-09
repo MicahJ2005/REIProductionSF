@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+    <description>Read access to the PW Building &quot;House Place ID Mismatch&quot; flag and its list view. Added by Demand Chain 12/9/2026.</description>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>PW_Building__c.House_Place_ID_Mismatch__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <hasActivationRequired>false</hasActivationRequired>
+    <label>PW Sync Monitoring</label>
+</PermissionSet>
