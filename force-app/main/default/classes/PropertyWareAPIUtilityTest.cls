@@ -638,4 +638,142 @@ private class PropertyWareAPIUtilityTest {
         PW_Building__c newResult = [SELECT Google_Place_ID__c FROM PW_Building__c WHERE PW_Building_Entity_ID1__c = 'NEW2'];
         System.assertEquals('resolved_place_id', newResult.Google_Place_ID__c, 'New building should be resolved via the chained job rather than left blank');
     }
+
+    // ---- Duplicate House prevention (Demand Chain 12/9/2026) ----
+    // A PW Building that already points to a House must not get a second House just because its
+    // Google Place ID differs from the House's ("4011 Naylor" vs "4011 Naylor Rd"). A brand-new
+    // building still gets a House, and the mismatch is flagged on the building.
+
+    private static PropertyWareAPIUtility.PWBuildingWrapper memphisWrapper(String entityId, String street, String placeId, String portfolioEntityId) {
+        PropertyWareAPIUtility.PWBuildingWrapper w = new PropertyWareAPIUtility.PWBuildingWrapper();
+        w.buildingEntityId = entityId;
+        w.name = street;
+        w.address = street;
+        w.city = 'Memphis';
+        w.stateRegion = 'TN';
+        w.postalCode = '38128';
+        w.market = 'MEM';
+        w.active = true;
+        w.status = 'Occupied';
+        w.publishedForRent = false;
+        w.numberOfBedrooms = 3;
+        w.numberOfBathrooms = 2.0;
+        w.totalArea = 1200;
+        w.yearBuilt = '2000';
+        w.portfolioID = portfolioEntityId;
+        w.googlePlaceId = placeId;
+        return w;
+    }
+
+    private static PropertyWareAPIUtility2.PWBuildingWrapper texasWrapper(String entityId, String street, String placeId, String portfolioEntityId) {
+        PropertyWareAPIUtility2.PWBuildingWrapper w = new PropertyWareAPIUtility2.PWBuildingWrapper();
+        w.buildingEntityId = entityId;
+        w.name = street;
+        w.address = street;
+        w.city = 'Houston';
+        w.stateRegion = 'TX';
+        w.postalCode = '77001';
+        w.market = 'HOU';
+        w.active = true;
+        w.status = 'Occupied';
+        w.publishedForRent = false;
+        w.numberOfBedrooms = 3;
+        w.numberOfBathrooms = 2.0;
+        w.totalArea = 1200;
+        w.yearBuilt = '2000';
+        w.portfolioID = portfolioEntityId;
+        w.googlePlaceId = placeId;
+        return w;
+    }
+
+    // Creates a portfolio, the Default House, an existing House, and an active building linked to the
+    // existing House whose Place ID differs from the House's. Returns [portfolio, defaultHouse, existingHouse].
+    private static List<SObject> setupLinkedBuildingWithMismatch(String suffix) {
+        PW_Portfolio__c portfolio = new PW_Portfolio__c(Name = 'Dup Test Portfolio ' + suffix,
+            PW_Portfolio_Entity_ID__c = 'DUP_PORT_' + suffix, PW_Active__c = true);
+        insert portfolio;
+
+        House__c defaultHouse = new House__c(Name = 'Default House', Street_Address__c = '1 Default Way',
+            Google_Place_ID__c = 'default_place_' + suffix);
+        House__c existingHouse = new House__c(Name = '4011 Test Rd ' + suffix, Street_Address__c = '4011 Test',
+            Google_Place_ID__c = 'house_place_' + suffix);
+        insert new List<House__c>{ defaultHouse, existingHouse };
+
+        insert new List<PW_Building__c>{
+            new PW_Building__c(Name = '4011 Test Rd ' + suffix, PW_Building_Entity_ID1__c = 'LINKED_' + suffix,
+                Google_Place_ID__c = 'building_place_' + suffix, PW_Active__c = true,
+                PW_Portfolio__c = portfolio.Id, House__c = existingHouse.Id),
+            new PW_Building__c(Name = 'On Default ' + suffix, PW_Building_Entity_ID1__c = 'ONDEFAULT_' + suffix,
+                Google_Place_ID__c = 'default_bldg_place_' + suffix, PW_Active__c = true,
+                PW_Portfolio__c = portfolio.Id, House__c = defaultHouse.Id)
+        };
+        return new List<SObject>{ portfolio, defaultHouse, existingHouse };
+    }
+
+    private static void assertNoDuplicateAndFlagged(String suffix, Id existingHouseId) {
+        System.assertEquals(0, [SELECT COUNT() FROM House__c WHERE Google_Place_ID__c = :('building_place_' + suffix)],
+            'No House should be created for a building that already points to one');
+
+        PW_Building__c linked = [SELECT House__c, House_Place_ID_Mismatch__c FROM PW_Building__c
+                                 WHERE PW_Building_Entity_ID1__c = :('LINKED_' + suffix)];
+        System.assertEquals(existingHouseId, linked.House__c, 'Building should stay on its House');
+        System.assertEquals(true, linked.House_Place_ID_Mismatch__c, 'Place ID mismatch should be flagged');
+
+        List<House__c> created = [SELECT Id FROM House__c WHERE Google_Place_ID__c = :('new_place_' + suffix)];
+        System.assertEquals(1, created.size(), 'A brand-new building should still get a House');
+        PW_Building__c brandNew = [SELECT House__c, House_Place_ID_Mismatch__c FROM PW_Building__c
+                                   WHERE PW_Building_Entity_ID1__c = :('BRANDNEW_' + suffix)];
+        System.assertEquals(created[0].Id, brandNew.House__c, 'New building should be linked to its new House');
+        System.assertEquals(false, brandNew.House_Place_ID_Mismatch__c, 'Matching Place IDs should not be flagged');
+    }
+
+    @isTest
+    static void testMemphisLinkedBuildingDoesNotCreateDuplicateHouse() {
+        List<SObject> setup = setupLinkedBuildingWithMismatch('M');
+        PW_Portfolio__c portfolio = (PW_Portfolio__c) setup[0];
+
+        Map<String, PropertyWareAPIUtility.PWBuildingWrapper> buildings = new Map<String, PropertyWareAPIUtility.PWBuildingWrapper>{
+            'LINKED_M' => memphisWrapper('LINKED_M', '4011 Test Rd', 'building_place_M', 'DUP_PORT_M'),
+            'BRANDNEW_M' => memphisWrapper('BRANDNEW_M', '99 New St', 'new_place_M', 'DUP_PORT_M')
+        };
+
+        Test.startTest();
+        PropertyWareAPIUtility.finishSync(buildings, portfolio, (House__c) setup[1], new PropertyWare_Setting__mdt());
+        Test.stopTest();
+
+        assertNoDuplicateAndFlagged('M', setup[2].Id);
+    }
+
+    @isTest
+    static void testTexasLinkedBuildingDoesNotCreateDuplicateHouse() {
+        List<SObject> setup = setupLinkedBuildingWithMismatch('T');
+        PW_Portfolio__c portfolio = (PW_Portfolio__c) setup[0];
+
+        Map<String, PropertyWareAPIUtility2.PWBuildingWrapper> buildings = new Map<String, PropertyWareAPIUtility2.PWBuildingWrapper>{
+            'LINKED_T' => texasWrapper('LINKED_T', '4011 Test Rd', 'building_place_T', 'DUP_PORT_T'),
+            'BRANDNEW_T' => texasWrapper('BRANDNEW_T', '99 New St', 'new_place_T', 'DUP_PORT_T')
+        };
+
+        Test.startTest();
+        PropertyWareAPIUtility2.finishSync(buildings, portfolio, (House__c) setup[1], new PropertyWare_Setting__mdt());
+        Test.stopTest();
+
+        assertNoDuplicateAndFlagged('T', setup[2].Id);
+    }
+
+    @isTest
+    static void testDefaultHouseDoesNotCountAsLinked() {
+        setupLinkedBuildingWithMismatch('D');
+        Set<String> entityIds = new Set<String>{ 'LINKED_D', 'ONDEFAULT_D', 'NOT_IN_SF_D' };
+
+        Test.startTest();
+        Set<String> memphis = PropertyWareAPIUtility.getEntityIdsAlreadyLinkedToHouse(entityIds);
+        Set<String> texas = PropertyWareAPIUtility2.getEntityIdsAlreadyLinkedToHouse(entityIds);
+        Test.stopTest();
+
+        for (Set<String> linked : new List<Set<String>>{ memphis, texas }) {
+            System.assertEquals(new Set<String>{ 'LINKED_D' }, linked,
+                'Only buildings on a real House count as linked; the Default House placeholder does not');
+        }
+    }
 }

@@ -530,8 +530,15 @@ public without sharing class PropertyWareAPIUtility implements Queueable, Databa
             currentBuildingMap.put(pwBuilding.Google_Place_ID__c, pwBuilding);
         }
 
+        ///Demand Chain - MJ - 12.9.2026: never create a House for a PW Building that already points to one.
+        ///Houses are matched by Google Place ID only, so when a linked House's Place ID differed from its
+        ///building's (e.g. "4011 Naylor" vs "4011 Naylor Rd"), every PW edit of the building created a
+        ///duplicate House. Those mismatches are flagged by PW_Building__c.House_Place_ID_Mismatch__c instead.
+        Set<String> alreadyLinkedEntityIds = getEntityIdsAlreadyLinkedToHouse(buildings.keySet());
+
         for(string buildingId: buildings.keySet()){
-            if(String.isNotBlank(buildings.get(buildingId).googlePlaceId) && !currentBuildingMap.containsKey(buildings.get(buildingId).googlePlaceId)){
+            if(String.isNotBlank(buildings.get(buildingId).googlePlaceId) && !currentBuildingMap.containsKey(buildings.get(buildingId).googlePlaceId)
+                && !alreadyLinkedEntityIds.contains(buildingId)){
                 string bathrooms = String.valueOf(buildings.get(buildingId).numberOfBathrooms);
                 string bathroomTrimmed;
                 switch on bathrooms {
@@ -583,9 +590,23 @@ public without sharing class PropertyWareAPIUtility implements Queueable, Databa
                 }
                 currentBuildingMap.put(buildings.get(buildingId).googlePlaceId, house);
             }
-       
+
         }
         return currentBuildingMap;
+    }
+
+    // PW Entity IDs whose PW_Building__c already points to a real House (the Default House placeholder
+    // doesn't count), so getCurrentHouses won't create another House for them.
+    public static Set<String> getEntityIdsAlreadyLinkedToHouse(Set<String> entityIds) {
+        Set<String> linked = new Set<String>();
+        for (PW_Building__c existing : [SELECT PW_Building_Entity_ID1__c
+                                        FROM PW_Building__c
+                                        WHERE PW_Building_Entity_ID1__c IN :entityIds
+                                        AND House__c != null
+                                        AND House__r.Name != 'Default House']) {
+            linked.add(existing.PW_Building_Entity_ID1__c);
+        }
+        return linked;
     }
 
     private static Map<String, PW_Portfolio__c> getCurrentPortfolios(Map<String, PWBuildingWrapper> buildings, PropertyWare_Setting__mdt PWPPMGCREDS) {

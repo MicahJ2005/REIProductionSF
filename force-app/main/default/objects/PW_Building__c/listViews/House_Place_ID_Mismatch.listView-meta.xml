@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ListView xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>House_Place_ID_Mismatch</fullName>
+    <columns>NAME</columns>
+    <columns>House__c</columns>
+    <columns>PW_Address__c</columns>
+    <columns>PW_City__c</columns>
+    <columns>PW_Status__c</columns>
+    <columns>Google_Place_ID__c</columns>
+    <columns>PW_Last_Modified_in_Propertyware__c</columns>
+    <filterScope>Everything</filterScope>
+    <filters>
+        <field>House_Place_ID_Mismatch__c</field>
+        <operation>equals</operation>
+        <value>1</value>
+    </filters>
+    <label>House Place ID Mismatch</label>
+</ListView>
